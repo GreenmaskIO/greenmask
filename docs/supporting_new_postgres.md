@@ -30,6 +30,7 @@ Authoritative source: [PostgreSQL Versioning Policy](https://www.postgresql.org/
 
 Keep this table, `docker-compose-integration.yml`, `docker/integration/tests/Dockerfile`, and the
 `PG_VERSIONS_CHECK` environment variables in sync. They are the single definition of "supported".
+The release image, `docker/greenmask/Dockerfile`, must install the client of every supported version.
 
 ## Where greenmask is coupled to PostgreSQL
 
@@ -282,6 +283,9 @@ greenmask:
 In `docker/integration/tests/Dockerfile`, add `postgresql-19` to the apt install list. Greenmask
 resolves `pg_dump`/`pg_restore` from `/usr/lib/postgresql/${pg_version}/bin/`, so the package must be
 present for the version to be testable.
+
+Add `postgresql-client-19` to `docker/greenmask/Dockerfile` too. This is the image published on Docker
+Hub. Without it the image has no `pg_dump` 19, and an older `pg_dump` refuses to dump a newer server.
 
 Beta packages are **not** in the default PGDG repository — they live in `-pgdg-testing`. Until GA, add:
 
