@@ -73,7 +73,7 @@ Furthermore, Greenmask's architecture is designed to be highly extensible, makin
 
 ## PostgreSQL version compatibility
 
-Greenmask supports PostgreSQL **14, 15, 16, 17 and 18**.
+Greenmask supports PostgreSQL **15, 16, 17, 18 and 19**.
 
 We support only major versions that are still supported upstream (non-EOL). Every listed version is
 exercised by the integration test suite on each release, so compatibility is verified rather than

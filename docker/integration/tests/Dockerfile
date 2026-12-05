@@ -10,9 +10,7 @@ RUN apt-get update && apt-get install -y wget gnupg2 lsb-release make \
         postgresql-18 \
         postgresql-17 \
         postgresql-16 \
-        postgresql-15 \
-        postgresql-14 \
-        postgresql-13
+        postgresql-15
 
 WORKDIR /var/lib/greenmask
 

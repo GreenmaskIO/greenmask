@@ -23,8 +23,6 @@ but it is untested and unsupported.
 | 17      | Nov 8, 2029   | supported                 |
 | 16      | Nov 9, 2028   | supported                 |
 | 15      | Nov 11, 2027  | supported                 |
-| 14      | Nov 12, 2026  | supported                 |
-| 13      | Nov 13, 2025  | **EOL — to be dropped**   |
 
 Authoritative source: [PostgreSQL Versioning Policy](https://www.postgresql.org/support/versioning/).
 
@@ -262,18 +260,18 @@ add the `db-19` dependency to `test-dbs-filler`, and extend `PG_VERSIONS_CHECK` 
 
 ```yaml
 test-dbs-filler:
-  profiles: ["pg14", "pg15", "pg16", "pg17", "pg18", "pg19", "all"]
+  profiles: ["pg15", "pg16", "pg17", "pg18", "pg19", "all"]
   environment:
-    PG_VERSIONS_CHECK: "14,15,16,17,18,19"
+    PG_VERSIONS_CHECK: "15,16,17,18,19"
   depends_on:
     db-19:
       condition: service_healthy
       required: false
 
 greenmask:
-  profiles: ["pg14", "pg15", "pg16", "pg17", "pg18", "pg19", "all"]
+  profiles: ["pg15", "pg16", "pg17", "pg18", "pg19", "all"]
   environment:
-    PG_VERSIONS_CHECK: "14,15,16,17,18,19"
+    PG_VERSIONS_CHECK: "15,16,17,18,19"
 ```
 
 `filldb.sh` needs no change — it derives the host name `db-$pgver` from `PG_VERSIONS_CHECK`.
