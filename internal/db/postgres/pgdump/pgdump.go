@@ -43,8 +43,9 @@ func NewPgDump(binPath string) *PgDump {
 }
 
 func (pd *PgDump) Run(ctx context.Context, options *Options) error {
-	log.Debug().Msgf("pg_dump: %s %s\n", path.Join(pd.BinPath, pgDumpExecutable), strings.Join(utils.RedactConnStringInArgs(options.GetParams()), " "))
-	return cmd_runner.Run(ctx, &log.Logger, path.Join(pd.BinPath, pgDumpExecutable), options.GetParams()...)
+	args, env := utils.MovePasswordToEnv(options.GetParams())
+	log.Debug().Msgf("pg_dump: %s %s\n", path.Join(pd.BinPath, pgDumpExecutable), strings.Join(utils.RedactConnStringInArgs(args), " "))
+	return cmd_runner.RunWithEnv(ctx, &log.Logger, path.Join(pd.BinPath, pgDumpExecutable), env, args...)
 }
 
 type Options struct {
