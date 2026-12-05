@@ -5,7 +5,7 @@ Greenmask 0.3.0 moves the storage backends to the [greenmaskio/storages](https:/
 ## Changes
 
 * feat: `directory`, `s3`, `azure` and `ssh` storages now come from the [greenmaskio/storages](https://github.com/greenmaskio/storages) library. The S3 storage runs on `aws-sdk-go-v2`, because support for `aws-sdk-go` v1 ended on 2025-07-31 [#549](https://github.com/GreenmaskIO/greenmask/pull/549)
-* feat: PostgreSQL 19 is supported and tested by the integration suite. The dump format of PostgreSQL 19 is the same as in PostgreSQL 18 (archive version 1.16). See [Supporting a New PostgreSQL Version](../supporting_new_postgres.md) [#579](https://github.com/GreenmaskIO/greenmask/pull/579)
+* feat: PostgreSQL 19 is supported and tested by the integration suite. The dump format of PostgreSQL 19 is the same as in PostgreSQL 18 (archive version 1.16). The Docker image includes the PostgreSQL 19 client. See [Supporting a New PostgreSQL Version](../supporting_new_postgres.md) [#579](https://github.com/GreenmaskIO/greenmask/pull/579) [#590](https://github.com/GreenmaskIO/greenmask/pull/590)
 * feat: client-side encryption of dumps. With a key in `storage.encryption.key` or `STORAGE_ENCRYPTION_KEY`, `dump` encrypts the objects of the dump on the host before they reach the storage. Plain and encrypted dumps can share one storage, and plain dumps are read as before with any encryption config. `list-dumps` and `delete` need no key: the dump's `heartbeat` stays plain, and `list-dumps` gets an `ENCRYPTED` column. See [Client-side encryption](../configuration.md#client-side-encryption) [#580](https://github.com/GreenmaskIO/greenmask/pull/580)
 * feat: new `ssh.private_key_passphrase` key for encrypted private keys, and `ssh.connect_timeout` to limit the TCP connection and the SSH handshake (default `30s`). See [ssh storage](../configuration.md#storage-section) [#549](https://github.com/GreenmaskIO/greenmask/pull/549)
 * feat: new `azure.max_retries` key, the number of retries after a failed try (default `3`) [#549](https://github.com/GreenmaskIO/greenmask/pull/549)
@@ -24,10 +24,11 @@ Greenmask 0.3.0 moves the storage backends to the [greenmaskio/storages](https:/
 * fix: storage keys are checked before use. `restore` and `show-dump` with a dump ID that leaves the storage, such as `../x`, report that the dump is not found [#549](https://github.com/GreenmaskIO/greenmask/pull/549)
 * fix: the help of `dump --exclude-schema` said the opposite of what the flag does [#576](https://github.com/GreenmaskIO/greenmask/pull/576)
 * change: the text tables of `list-dumps`, `list-transformers`, `show-transformer` and `validate` are printed with go-pretty. `validate` headers show the real column names, and colors are printed only to a terminal: `NO_COLOR` turns them off, `FORCE_COLOR` forces them. JSON output is unchanged [#550](https://github.com/GreenmaskIO/greenmask/pull/550)
+* change: PostgreSQL 13 and 14 are no longer supported and are dropped from the integration tests, because their upstream support has ended. Greenmask will most likely keep working with them, and the Docker image still includes their clients, but they are untested. See [Supporting a New PostgreSQL Version](../supporting_new_postgres.md)
 * docs: `s3.disable_ssl` is deprecated. It never had an effect: put `http://` in `endpoint` to use plain HTTP [#549](https://github.com/GreenmaskIO/greenmask/pull/549)
 * chore: Greenmask is built with Go 1.27.4 [#569](https://github.com/GreenmaskIO/greenmask/pull/569)
 * chore: [greenmaskio/storages](https://github.com/greenmaskio/storages) is updated to v0.5.1, with a newer AWS SDK for the S3 storage [#569](https://github.com/GreenmaskIO/greenmask/pull/569)
-* chore: update Go dependencies, including pgx 5.13.0 [#560](https://github.com/GreenmaskIO/greenmask/pull/560) [#578](https://github.com/GreenmaskIO/greenmask/pull/578)
+* chore: update Go dependencies, including pgx 5.13.0 [#560](https://github.com/GreenmaskIO/greenmask/pull/560) [#578](https://github.com/GreenmaskIO/greenmask/pull/578) [#589](https://github.com/GreenmaskIO/greenmask/pull/589)
 
 ## Upgrade notes
 
