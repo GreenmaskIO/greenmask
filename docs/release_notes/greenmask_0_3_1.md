@@ -1,6 +1,6 @@
 # Greenmask 0.3.1
 
-Greenmask 0.3.1 was released on 2026-12-07. This is a bugfix release. It fixes the restore of subset dumps in which a table that is part of a reference cycle has a generated column, and updates Go dependencies.
+Greenmask 0.3.1 was released on 2026-12-08. This is a bugfix release. It fixes the restore of subset dumps in which a table that is part of a reference cycle has a generated column, and updates Go dependencies.
 
 ## Changes
 
