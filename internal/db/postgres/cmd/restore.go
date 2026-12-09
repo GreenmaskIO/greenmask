@@ -887,7 +887,7 @@ func (r *Restore) taskPusher(ctx context.Context, tasks chan restorationTask) fu
 			}
 			switch *entry.Desc {
 			case toc.TableDataDesc:
-				if r.restoreOpt.Inserts || r.restoreOpt.OnConflictDoNothing {
+				if r.restoreOpt.Inserts || r.restoreOpt.OnConflictDoNothing || r.restoreOpt.OnConflictDoUpdate {
 					t, err := r.getTableDefinitionFromMeta(entry.DumpId)
 					if err != nil {
 						return fmt.Errorf("cannot get table definition from meta: %w", err)

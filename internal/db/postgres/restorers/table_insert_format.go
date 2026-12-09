@@ -147,7 +147,7 @@ func (td *TableRestorerInsertFormat) streamInsertData(ctx context.Context, conn 
 	return nil
 }
 
-func (td *TableRestorerInsertFormat) generateInsertStmt(onConflictDoNothing bool) string {
+func (td *TableRestorerInsertFormat) generateInsertStmt(onConflictDoNothing bool, onConflictDoUpdate bool) string {
 	var placeholders []string
 	var columnNames []string
 	columns := getRealColumns(td.Table.Columns)
@@ -159,6 +159,44 @@ func (td *TableRestorerInsertFormat) generateInsertStmt(onConflictDoNothing bool
 	var onConflict string
 	if onConflictDoNothing {
 		onConflict = " ON CONFLICT DO NOTHING"
+	} else if onConflictDoUpdate {
+		primaryKey := td.Table.PrimaryKey
+		var conflictColumns []string
+
+		log.Warn().Msgf("Length of primary key for table %s %d", td.Table.Name, len(primaryKey))
+
+		if len(primaryKey) > 0 {
+			for i := 0; i < len(primaryKey); i++ {
+				column := fmt.Sprintf(`"%s"`, primaryKey[i])
+				conflictColumns = append(conflictColumns, column)
+			}
+		} else {
+			uniqColumns := getUniqueConstraint(td.Table.Constraints, td.Table.Columns)
+			if uniqColumns == nil {
+				log.Warn().Msgf("Couldn't determine foreign key or unique constraint for table %s", td.Table.Name, td.DebugInfo())
+			} else {
+				for i := 0; i < len(uniqColumns); i++ {
+					column := fmt.Sprintf(`"%s"`, uniqColumns[i])
+					conflictColumns = append(conflictColumns, column)
+				}
+			}
+		}
+
+		if conflictColumns != nil {
+			var assignments []string
+			for i := 0; i < len(columns); i++ {
+				column := fmt.Sprintf(`"%s" = NEW."%s"`, columns[i].Name, columns[i].Name)
+				assignments = append(assignments, column)
+			}
+			onConflict = fmt.Sprintf(
+				" ON CONFLICT (%s) DO UPDATE SET %s",
+				strings.Join(conflictColumns, ", "),
+				strings.Join(assignments, ", "))
+
+			log.Debug().Msgf("    %s", onConflict)
+
+			onConflict = ""
+		}
 	}
 
 	overridingSystemValue := ""
@@ -190,7 +228,7 @@ func (td *TableRestorerInsertFormat) insertData(
 	ctx context.Context, conn *pgx.Conn, row *pgcopy.Row,
 ) error {
 	if td.query == "" {
-		td.query = td.generateInsertStmt(td.opt.OnConflictDoNothing)
+		td.query = td.generateInsertStmt(td.opt.OnConflictDoNothing, td.opt.OnConflictDoUpdate)
 	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
@@ -283,4 +321,32 @@ func getRealColumns(columns []*toolkit.Column) []*toolkit.Column {
 		res = append(res, col)
 	}
 	return res
+}
+
+func getUniqueConstraint(constraints []toolkit.Constraint, columns []*toolkit.Column) []string {
+	log.Debug().Msgf("Looking for unique constraints: %d constraints total", len(constraints))
+	for _, c := range constraints {
+		log.Debug().Msgf("    This constraint is a %s", c.Type())
+		if c.Type() == toolkit.UniqueConstraintType {
+			uniq, ok := c.(*toolkit.Unique)
+			if ok {
+				colIds := uniq.Columns
+				res := make([]string, len(colIds))
+				for _, attNum := range uniq.Columns {
+					log.Debug().Msgf("        looking for attNum %d", attNum)
+					columnIdx := slices.IndexFunc(columns, func(column *toolkit.Column) bool {
+						return column.Num == attNum
+					})
+					if columnIdx == -1 {
+						panic("unable to find column by attnum")
+					}
+					res[columnIdx] = columns[columnIdx].Name
+				}
+				return res
+			} else {
+				log.Debug().Msgf("    but could not cast it ?!?")
+			}
+		}
+	}
+	return nil
 }
