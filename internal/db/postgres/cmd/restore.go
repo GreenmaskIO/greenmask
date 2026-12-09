@@ -894,6 +894,7 @@ func (r *Restore) taskPusher(ctx context.Context, tasks chan restorationTask) fu
 					}
 					task = restorers.NewTableRestorerInsertFormat(
 						entry, t, r.st, r.restoreOpt.ToDataSectionSettings(), r.cfg.ErrorExclusions,
+						r.cfg.DoUpdateConstraints,
 					)
 				} else {
 					task = restorers.NewTableRestorer(entry, r.st, r.restoreOpt.ToDataSectionSettings())

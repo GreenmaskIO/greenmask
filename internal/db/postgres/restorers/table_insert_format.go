@@ -43,16 +43,18 @@ type TableRestorerInsertFormat struct {
 	query            string
 	globalExclusions *domains.GlobalDataRestorationErrorExclusions
 	tableExclusion   *domains.TablesDataRestorationErrorExclusions
+	updateConstraint *domains.TablesDataRestorationConflictDoUpdateConstraint
 }
 
 func NewTableRestorerInsertFormat(
 	entry *toc.Entry, t *toolkit.Table, st storages.Storager, opt *pgrestore.DataSectionSettings,
-	exclusions *domains.DataRestorationErrorExclusions,
+	exclusions *domains.DataRestorationErrorExclusions, updateConstraints []*domains.TablesDataRestorationConflictDoUpdateConstraint,
 ) *TableRestorerInsertFormat {
 
 	var (
-		tableExclusion  *domains.TablesDataRestorationErrorExclusions
-		globalExclusion *domains.GlobalDataRestorationErrorExclusions
+		tableExclusion   *domains.TablesDataRestorationErrorExclusions
+		globalExclusion  *domains.GlobalDataRestorationErrorExclusions
+		updateConstraint *domains.TablesDataRestorationConflictDoUpdateConstraint
 	)
 
 	if exclusions != nil {
@@ -72,12 +74,29 @@ func NewTableRestorerInsertFormat(
 			tableExclusion = exclusions.Tables[idx]
 		}
 	}
+	if updateConstraints != nil {
+		idx := slices.IndexFunc(updateConstraints, func(t *domains.TablesDataRestorationConflictDoUpdateConstraint) bool {
+			schema := fmt.Sprintf(`"%s"`, t.Schema)
+			if len(t.Schema) > 0 && t.Schema[0] != '"' {
+				schema = fmt.Sprintf(`"%s"`, t.Schema)
+			}
+			table := fmt.Sprintf(`"%s"`, t.Name)
+			if len(t.Name) > 0 && t.Name[0] != '"' {
+				table = fmt.Sprintf(`"%s"`, t.Name)
+			}
+			return (schema == *entry.Namespace) && table == *entry.Tag
+		})
+		if idx != -1 {
+			updateConstraint = updateConstraints[idx]
+		}
+	}
 
 	return &TableRestorerInsertFormat{
 		restoreBase:      newRestoreBase(entry, st, opt),
 		Table:            t,
 		globalExclusions: globalExclusion,
 		tableExclusion:   tableExclusion,
+		updateConstraint: updateConstraint,
 	}
 }
 
@@ -160,42 +179,20 @@ func (td *TableRestorerInsertFormat) generateInsertStmt(onConflictDoNothing bool
 	if onConflictDoNothing {
 		onConflict = " ON CONFLICT DO NOTHING"
 	} else if onConflictDoUpdate {
-		primaryKey := td.Table.PrimaryKey
-		var conflictColumns []string
-
-		log.Warn().Msgf("Length of primary key for table %s %d", td.Table.Name, len(primaryKey))
-
-		if len(primaryKey) > 0 {
-			for i := 0; i < len(primaryKey); i++ {
-				column := fmt.Sprintf(`"%s"`, primaryKey[i])
-				conflictColumns = append(conflictColumns, column)
-			}
-		} else {
-			uniqColumns := getUniqueConstraint(td.Table.Constraints, td.Table.Columns)
-			if uniqColumns == nil {
-				log.Warn().Msgf("Couldn't determine foreign key or unique constraint for table %s", td.Table.Name, td.DebugInfo())
-			} else {
-				for i := 0; i < len(uniqColumns); i++ {
-					column := fmt.Sprintf(`"%s"`, uniqColumns[i])
-					conflictColumns = append(conflictColumns, column)
-				}
-			}
-		}
-
-		if conflictColumns != nil {
+		if td.updateConstraint != nil {
 			var assignments []string
 			for i := 0; i < len(columns); i++ {
-				column := fmt.Sprintf(`"%s" = NEW."%s"`, columns[i].Name, columns[i].Name)
+				column := fmt.Sprintf(`"%s" = excluded."%s"`, columns[i].Name, columns[i].Name)
 				assignments = append(assignments, column)
 			}
 			onConflict = fmt.Sprintf(
-				" ON CONFLICT (%s) DO UPDATE SET %s",
-				strings.Join(conflictColumns, ", "),
+				" ON CONFLICT ON CONSTRAINT %s DO UPDATE SET %s",
+				td.updateConstraint.Constraint,
 				strings.Join(assignments, ", "))
 
 			log.Debug().Msgf("    %s", onConflict)
 
-			onConflict = ""
+			// onConflict = ""
 		}
 	}
 
