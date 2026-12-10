@@ -35,13 +35,13 @@ engines in the [Transformation engines](../transformation_engines.md) section.
 
 ## Templates parameters
 
-In each template you have access to the columns of the table by using the `{{ .column_name }}` syntax. Note that
+In each template you have access to the columns of the table by using the `{{ column_name }}` syntax. Note that
 all values are strings. For example, you can use for assembling the email address by accessing to `first_name` and
-`last_name` columns `{{ .first_name | lower }}.{{ .last_name | lower }}`.
+`last_name` columns `{{ first_name | lower }}.{{ last_name | lower }}`.
 
 The transformer always generates random sequences for the email, and you can use it by accessing
 the `{{ .random_string }}` variable. For example, we can add random string in the end of local part
-`{{ .first_name | lower }}.{{ .last_name | lower }}.{{ .random_string }}`.
+`{{ first_name | lower }}.{{ last_name | lower }}.{{ .random_string }}`.
 
 Read more about template function [Template functions](../advanced_transformers/custom_functions/index.md).
 
