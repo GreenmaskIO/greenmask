@@ -221,6 +221,38 @@ VALUES ('ACC-98765-4321');
 
 INSERT INTO public.orders (order_id, customer_code)
 VALUES (1, 'ACC-98765-4321');
+
+-- tables created before the table they reference or the partitioned table they belong to
+
+CREATE TABLE public.addresses
+(
+    id        int4 PRIMARY KEY,
+    person_id int4,
+    active    bool
+);
+
+CREATE TABLE public.persons
+(
+    id int4 PRIMARY KEY
+);
+
+ALTER TABLE public.addresses
+    ADD FOREIGN KEY (person_id) REFERENCES public.persons (id);
+
+CREATE TABLE public.visits_2023
+(
+    visited_at date NOT NULL,
+    active     bool
+);
+
+CREATE TABLE public.visits
+(
+    visited_at date NOT NULL,
+    active     bool
+) PARTITION BY RANGE (visited_at);
+
+ALTER TABLE public.visits
+    ATTACH PARTITION public.visits_2023 FOR VALUES FROM ('2023-01-01') TO ('2024-01-01');
 `
 )
 
@@ -808,6 +840,85 @@ func Test_validateAndBuildEntriesConfig(t *testing.T) {
 						assert.Empty(t, table.TransformersContext, "Table %s", table.Name)
 					}
 				}
+			})
+		}
+	})
+
+	t.Run("Own table settings are kept when a table also inherits transformers", func(t *testing.T) {
+		tests := []struct {
+			name   string
+			table  string
+			parent *domains.Table
+		}{
+			{
+				name:  "ApplyForReferences",
+				table: "addresses",
+				parent: &domains.Table{
+					Schema: "public",
+					Name:   "persons",
+					Transformers: []*domains.TransformerConfig{
+						{
+							ApplyForReferences: true,
+							Name:               transformers.RandomIntTransformerName,
+							Params: toolkit.StaticParameters{
+								"column": toolkit.ParamsValue("id"),
+								"engine": toolkit.ParamsValue("hash"),
+							},
+						},
+					},
+				},
+			},
+			{
+				name:  "ApplyForInherited",
+				table: "visits_2023",
+				parent: &domains.Table{
+					Schema:            "public",
+					Name:              "visits",
+					ApplyForInherited: true,
+					Transformers: []*domains.TransformerConfig{
+						{
+							Name: transformers.RandomDateTransformerName,
+							Params: toolkit.StaticParameters{
+								"column": toolkit.ParamsValue("visited_at"),
+								"min":    toolkit.ParamsValue("2023-01-01"),
+								"max":    toolkit.ParamsValue("2023-12-31"),
+							},
+						},
+					},
+				},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				tables, _, _, err := getDumpObjects(ctx, pgVer, tx, opt)
+				require.NoError(t, err)
+				graph, err := subset.NewGraph(ctx, tx, tables, nil)
+				require.NoError(t, err)
+
+				own := &domains.Table{
+					Schema:      "public",
+					Name:        tt.table,
+					SubsetConds: []string{"active"},
+					Query:       "SELECT * FROM public." + tt.table + " WHERE active",
+					When:        "record.active == true",
+				}
+				cfg := &domains.Dump{Transformation: []*domains.Table{own, tt.parent}}
+				vw, err := validateAndBuildEntriesConfig(
+					ctx, tx, tables, typeMap, cfg,
+					utils.DefaultTransformerRegistry, pgVer, types, graph,
+				)
+				require.NoError(t, err)
+				require.False(t, vw.IsFatal())
+
+				idx := slices.IndexFunc(tables, func(table *entries.Table) bool {
+					return table.Name == tt.table
+				})
+				require.NotEqual(t, -1, idx)
+				table := tables[idx]
+				assert.Len(t, table.TransformersContext, 1)
+				assert.Equal(t, []string{"( active )"}, table.SubsetConds)
+				assert.Equal(t, own.Query, table.Query)
+				assert.Equal(t, own.When, table.When.Condition())
 			})
 		}
 	})

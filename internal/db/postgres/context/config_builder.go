@@ -199,11 +199,14 @@ func findTablesWithTransformers(
 	return entriesWithTransformers
 }
 
+// setConfigToEntries - assigns the config to the tables. A table can get several mappings: from the tables it
+// references, from its partitioned parent and from its own config. subset_conds, query and when are taken from the
+// last mapping of a table, so its own config goes last, whatever order the tables were created in.
 func setConfigToEntries(
 	ctx context.Context, tx pgx.Tx, cfg []*domains.Table, tables []*entries.Table, g *subset.Graph,
 	r *transformersUtils.TransformerRegistry,
 ) ([]*tableConfigMapping, toolkit.ValidationWarnings, error) {
-	var res []*tableConfigMapping
+	var refs, inherited, own []*tableConfigMapping
 	var warnings toolkit.ValidationWarnings
 	for _, tcm := range findTablesWithTransformers(cfg, tables) {
 		if tcm.hasTransformerWithApplyForReferences() {
@@ -216,11 +219,11 @@ func setConfigToEntries(
 			}
 			refTables, warns := getRefTables(tcm.entry, tcm.config, g, cfg, r)
 			warnings = append(warnings, warns...)
-			res = append(res, refTables...)
+			refs = append(refs, refTables...)
 		}
 		if tcm.entry.RelKind != 'p' {
 			// If table is not partitioned, simply append it to the result
-			res = append(res, tcm)
+			own = append(own, tcm)
 			continue
 		}
 		// If the table is partitioned, then we need to find all children and remove parent from the list
@@ -237,9 +240,9 @@ func setConfigToEntries(
 		if err != nil {
 			return nil, nil, fmt.Errorf("cannot setup config for partitioned table children: %w", err)
 		}
-		res = append(res, inhTab...)
+		inherited = append(inherited, inhTab...)
 	}
-	return res, warnings, nil
+	return slices.Concat(refs, inherited, own), warnings, nil
 }
 
 func getRefTables(
