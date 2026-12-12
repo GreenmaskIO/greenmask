@@ -384,34 +384,80 @@ func (d *Dump) createTocEntries() error {
 // dump ids
 func (d *Dump) setDumpDependenciesGraph(tables []*entries.Table) {
 	sortedOids, graph := d.context.Graph.GetSortedTablesAndDependenciesGraph()
-	d.dumpDependenciesGraph = make(map[int32][]int32)
+	d.dumpDependenciesGraph, d.sortedTablesDumpIds = buildDumpDependencies(
+		sortedOids, graph, tables, d.context.DatabaseSchema,
+	)
+}
+
+// buildDumpDependencies maps the table graph to dump ids. A partitioned table has no data entry, so a dependency on it
+// becomes a dependency on its partitions, and its partitions take its place in the order.
+func buildDumpDependencies(
+	sortedOids []toolkit.Oid, graph map[toolkit.Oid][]toolkit.Oid, tables []*entries.Table,
+	schema toolkit.DatabaseSchema,
+) (map[int32][]int32, []int32) {
+	deps := make(map[int32][]int32)
+	var order []int32
+	inOrder := make(map[int32]struct{})
+	addToOrder := func(ids ...int32) {
+		for _, id := range ids {
+			if _, ok := inOrder[id]; !ok {
+				inOrder[id] = struct{}{}
+				order = append(order, id)
+			}
+		}
+	}
 	for _, oid := range sortedOids {
-		idx := slices.IndexFunc(tables, func(entry *entries.Table) bool {
-			return entry.Oid == oid || entry.RootPtOid == oid
-		})
-		if idx == -1 {
+		t := findTableByOid(tables, oid)
+		if t == nil {
 			panic(fmt.Sprintf("table not found: oid=%d", oid))
 		}
-		t := tables[idx]
-		// Create dependencies graph with DumpId sequence for easier restoration coordination
-		d.dumpDependenciesGraph[t.DumpId] = []int32{}
+		tableDeps := []int32{}
 		for _, depOid := range graph[oid] {
 			// If dependency table is not in the tables slice, it is likely excluded
 			if !slices.Contains(sortedOids, depOid) {
 				continue
 			}
-			// Find dependency table in the tables slice by OID
-			depIdx := slices.IndexFunc(tables, func(depTable *entries.Table) bool {
-				return depTable.Oid == depOid
-			})
-			if depIdx == -1 {
+			depTable := findTableByOid(tables, depOid)
+			if depTable == nil {
 				panic("table not found")
 			}
-			// Append dependency table DumpId to the current table dependencies
-			d.dumpDependenciesGraph[t.DumpId] = append(d.dumpDependenciesGraph[t.DumpId], tables[depIdx].DumpId)
+			tableDeps = append(tableDeps, dataDumpIds(depTable, tables, schema)...)
 		}
-		d.sortedTablesDumpIds = append(d.sortedTablesDumpIds, t.DumpId)
+		deps[t.DumpId] = tableDeps
+		addToOrder(dataDumpIds(t, tables, schema)...)
+		addToOrder(t.DumpId)
 	}
+	return deps, order
+}
+
+func findTableByOid(tables []*entries.Table, oid toolkit.Oid) *entries.Table {
+	idx := slices.IndexFunc(tables, func(t *entries.Table) bool { return t.Oid == oid })
+	if idx == -1 {
+		idx = slices.IndexFunc(tables, func(t *entries.Table) bool { return t.RootPtOid == oid })
+	}
+	if idx == -1 {
+		return nil
+	}
+	return tables[idx]
+}
+
+// dataDumpIds returns the dump ids that hold the table's data: its own, or those of its leaf partitions.
+func dataDumpIds(t *entries.Table, tables []*entries.Table, schema toolkit.DatabaseSchema) []int32 {
+	if t.RelKind != 'p' {
+		return []int32{t.DumpId}
+	}
+	idx := slices.IndexFunc(schema, func(s *toolkit.Table) bool { return s.Oid == t.Oid })
+	if idx == -1 {
+		return nil
+	}
+	var res []int32
+	for _, childOid := range schema[idx].Children {
+		ci := slices.IndexFunc(tables, func(e *entries.Table) bool { return e.Oid == childOid })
+		if ci != -1 {
+			res = append(res, tables[ci].DumpId)
+		}
+	}
+	return res
 }
 
 func (d *Dump) dataDump(ctx context.Context) error {

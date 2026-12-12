@@ -343,3 +343,63 @@ func TestNewRuntimeContext_regression_247(t *testing.T) {
 		assert.Equalf(t, expectedTablesWithSubsetQuery[tab.Name], tab.Query, "Table %s", tab.Name)
 	}
 }
+
+func TestNewRuntimeContext_regression_604(t *testing.T) {
+	// Regression test for https://github.com/GreenmaskIO/greenmask/issues/604: a table that references a partitioned
+	// table must be joined with the partitioned table only, not with each of its partitions.
+	ctx := context.Background()
+	connStr, cleanup, err := runPostgresContainer(ctx)
+	require.NoError(t, err)
+	defer cleanup()
+
+	con, err := pgx.Connect(ctx, connStr)
+	require.NoError(t, err)
+	defer con.Close(ctx) // nolint: errcheck
+	require.NoError(t, initTables(ctx, con, `
+CREATE TABLE guests (id int PRIMARY KEY);
+CREATE TABLE sales
+(
+    id        int  NOT NULL,
+    sale_date date NOT NULL,
+    guest_id  int  NOT NULL REFERENCES guests (id),
+    PRIMARY KEY (id, sale_date)
+) PARTITION BY RANGE (sale_date);
+CREATE TABLE sales_2023 PARTITION OF sales FOR VALUES FROM ('2023-01-01') TO ('2024-01-01');
+CREATE TABLE sales_2024 PARTITION OF sales FOR VALUES FROM ('2024-01-01') TO ('2025-01-01');
+CREATE TABLE refunds
+(
+    id        int PRIMARY KEY,
+    sale_id   int  NOT NULL,
+    sale_date date NOT NULL,
+    FOREIGN KEY (sale_id, sale_date) REFERENCES sales (id, sale_date)
+);
+INSERT INTO guests SELECT generate_series(1, 10);
+INSERT INTO sales
+SELECT i, CASE WHEN i <= 5 THEN date '2023-06-01' ELSE date '2024-06-01' END, i FROM generate_series(1, 10) i;
+INSERT INTO refunds SELECT id, id, sale_date FROM sales;
+`))
+	tx, err := con.Begin(ctx)
+	require.NoError(t, err)
+	defer tx.Rollback(ctx) // nolint: errcheck
+
+	cfg := &domains.Dump{
+		Transformation: []*domains.Table{
+			{Schema: "public", Name: "guests", SubsetConds: []string{"public.guests.id <= 3"}},
+		},
+	}
+	rc, err := NewRuntimeContext(ctx, tx, cfg, &domains.Common{}, utils.DefaultTransformerRegistry, nil, testContainerPgVersion*10000)
+	require.NoError(t, err)
+	require.False(t, rc.IsFatal())
+
+	expectedRows := map[string]int{"guests": 3, "sales_2023": 3, "sales_2024": 0, "refunds": 3}
+	for _, obj := range rc.DataSectionObjects {
+		tab, ok := obj.(*entries.Table)
+		if !ok || tab.RelKind == 'p' {
+			continue
+		}
+		require.NotEmptyf(t, tab.Query, "Table %s", tab.Name)
+		var count int
+		require.NoError(t, tx.QueryRow(ctx, "SELECT count(*) FROM ("+tab.Query+") q").Scan(&count))
+		assert.Equalf(t, expectedRows[tab.Name], count, "Table %s", tab.Name)
+	}
+}

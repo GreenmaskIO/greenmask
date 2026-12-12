@@ -34,6 +34,8 @@ var (
 																  curr_table_attrs.attnum = ANY (curr_table_con.conkey)
 		WHERE curr_table_con.conrelid = $1
 		  AND curr_table_con.contype = 'f'
+		  -- skip the clones of a key referencing a partitioned table, which point at its partitions
+		  AND (curr_table_con.conparentid = 0 OR NOT fk_ref_table.relispartition)
 		GROUP BY fk_table_schema, fk_table_name, curr_table_con.oid;
 	`
 )
