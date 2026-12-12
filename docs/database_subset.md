@@ -30,6 +30,10 @@ subset_conds:
   - 'person.businessentity.businessentityid IN (274, 290, 721, 852)'
 ```
 
+On a partitioned table with `apply_for_inherited`, write column names without the schema and table name, for example
+`id <= 100`. The condition is applied to each partition, so a name such as `public.sales.id` fails the dump with
+`missing FROM-clause entry for table "sales"`.
+
 ## Use cases
 
 * Database scale down - create anonymized dump but for the limited and consistent set of tables
