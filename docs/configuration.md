@@ -282,8 +282,6 @@ age-keygen -o key.txt
 export STORAGE_ENCRYPTION_KEY="$(grep AGE-SECRET-KEY key.txt)"
 ```
 
-Since age 1.4, `age-keygen` makes a hybrid key by default. Greenmask accepts it since 0.3.2: Greenmask 0.3.0 and 0.3.1 accept only X25519 keys, made with `age-keygen -pq=false`, and cannot read a dump encrypted to a hybrid key. A hybrid key adds about 1.6 KiB to every object of the dump, and its public key in `encryption.json` is about 2 KiB long.
-
 ```yaml title="client-side encryption config example"
 storage:
   type: "s3"
