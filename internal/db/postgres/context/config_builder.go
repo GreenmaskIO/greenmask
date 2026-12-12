@@ -199,9 +199,8 @@ func findTablesWithTransformers(
 	return entriesWithTransformers
 }
 
-// setConfigToEntries - assigns the config to the tables. A table can get several mappings: from the tables it
-// references, from its partitioned parent and from its own config. subset_conds, query and when are taken from the
-// last mapping of a table, so its own config goes last, whatever order the tables were created in.
+// setConfigToEntries returns the mappings of each table in order: from references, from its partitioned parent,
+// then its own, so the table's own subset_conds, query and when win.
 func setConfigToEntries(
 	ctx context.Context, tx pgx.Tx, cfg []*domains.Table, tables []*entries.Table, g *subset.Graph,
 	r *transformersUtils.TransformerRegistry,
