@@ -85,12 +85,22 @@ func cfgFor(id *testKey) domains.EncryptionConfig {
 	return domains.EncryptionConfig{Key: id.String()}
 }
 
-// open wraps root for cfgFor(id) and returns the dump dumpId.
+// open wraps root for cfgFor(id) and returns the existing dump dumpId.
 func open(t *testing.T, root storages.Storager, id *testKey, dumpId string) storages.Storager {
 	t.Helper()
 	st, err := NewStorage(root, cfgFor(id), "heartbeat")
 	require.NoError(t, err)
 	dump, err := st.SubStorage(dumpId, true)
+	require.NoError(t, err)
+	return dump
+}
+
+// create wraps root for cfgFor(id) and returns the new dump dumpId.
+func create(t *testing.T, root storages.Storager, id *testKey, dumpId string) storages.Storager {
+	t.Helper()
+	st, err := NewStorage(root, cfgFor(id), "heartbeat")
+	require.NoError(t, err)
+	dump, err := NewDumpStorage(context.Background(), st, dumpId)
 	require.NoError(t, err)
 	return dump
 }
@@ -121,7 +131,7 @@ func raw(t *testing.T, root storages.Storager, dumpId string) storages.Storager 
 func writeEncrypted(t *testing.T, id *testKey) storages.Storager {
 	t.Helper()
 	root := inmemory.New("")
-	dump := open(t, root, id, "100")
+	dump := create(t, root, id, "100")
 	put(t, dump, "heartbeat", "done")
 	put(t, dump, "metadata.json", `{"a":1}`)
 	return root
@@ -225,7 +235,7 @@ func TestPlainDump(t *testing.T) {
 
 		t.Run("without a key a new dump is plain", func(t *testing.T) {
 			root := inmemory.New("")
-			put(t, open(t, root, nil, "100"), "metadata.json", `{"a":1}`)
+			put(t, create(t, root, nil, "100"), "metadata.json", `{"a":1}`)
 			assert.Equal(t, `{"a":1}`, get(t, raw(t, root, "100"), "metadata.json"))
 			ok, err := raw(t, root, "100").Exists(ctx, MarkerFileName)
 			require.NoError(t, err)
@@ -358,7 +368,7 @@ func TestPlainFilesArePassedIn(t *testing.T) {
 		root := inmemory.New("")
 		st, err := NewStorage(root, cfgFor(id))
 		require.NoError(t, err)
-		dump, err := st.SubStorage("100", true)
+		dump, err := NewDumpStorage(ctx, st, "100")
 		require.NoError(t, err)
 		put(t, dump, "metadata.json", `{"a":1}`)
 		put(t, dump, "heartbeat", "done")
@@ -420,7 +430,7 @@ func newCountingDump(t *testing.T, id *testKey) (*countingStorage, storages.Stor
 	dir := &countingStorage{Storager: inmemory.New("")}
 	key, err := encrypted.ParseKey(id.String())
 	require.NoError(t, err)
-	return dir, newDumpStorage(dir, &key, map[string]bool{MarkerFileName: true, "heartbeat": true})
+	return dir, wrapDump(dir, &key, map[string]bool{MarkerFileName: true, "heartbeat": true}, modeNew)
 }
 
 func TestWrite(t *testing.T) {
@@ -430,7 +440,7 @@ func TestWrite(t *testing.T) {
 
 		t.Run("marker is written before the first encrypted object", func(t *testing.T) {
 			root := inmemory.New("")
-			dump := open(t, root, id, "100")
+			dump := create(t, root, id, "100")
 			put(t, dump, "heartbeat", "in-progress")
 			ok, err := raw(t, root, "100").Exists(ctx, MarkerFileName)
 			require.NoError(t, err)
@@ -471,7 +481,7 @@ func TestWrite(t *testing.T) {
 
 		t.Run("first write through a sub-directory marks the dump root", func(t *testing.T) {
 			root := inmemory.New("")
-			sub, err := open(t, root, id, "100").SubStorage("blobs", true)
+			sub, err := create(t, root, id, "100").SubStorage("blobs", true)
 			require.NoError(t, err)
 			put(t, sub, "heartbeat", "blob")
 			assert.JSONEq(t, `{"recipient":"`+id.recipient+`"}`, get(t, raw(t, root, "100"), MarkerFileName))
@@ -526,4 +536,88 @@ func TestRoot(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, dirs)
 	})
+}
+
+// tempCopyStorage writes the heartbeat as a file backend does: to a temporary copy that stays
+// listed until release is closed, then into place.
+type tempCopyStorage struct {
+	storages.Storager
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *tempCopyStorage) PutObject(ctx context.Context, filePath string, body io.Reader) error {
+	if filePath != "heartbeat" {
+		return s.Storager.PutObject(ctx, filePath, body)
+	}
+	if err := s.Storager.PutObject(ctx, ".copy-1", strings.NewReader("")); err != nil {
+		return err
+	}
+	close(s.started)
+	<-s.release
+	if err := s.Delete(ctx, ".copy-1"); err != nil {
+		return err
+	}
+	return s.Storager.PutObject(ctx, filePath, body)
+}
+
+func TestWrite_heartbeat_during_first_encrypted_write(t *testing.T) {
+	ctx := context.Background()
+	key, err := encrypted.ParseKey(newKeyOf(t, "hybrid").String())
+	require.NoError(t, err)
+	dir := &tempCopyStorage{
+		Storager: inmemory.New(""),
+		started:  make(chan struct{}),
+		release:  make(chan struct{}),
+	}
+	dump := wrapDump(dir, &key, map[string]bool{MarkerFileName: true, "heartbeat": true}, modeNew)
+
+	heartbeat := make(chan error, 1)
+	go func() { heartbeat <- dump.PutObject(ctx, "heartbeat", strings.NewReader("in-progress")) }()
+	<-dir.started
+
+	// The heartbeat's temporary copy is still listed: the encrypted write must not look at it.
+	require.NoError(t, dump.PutObject(ctx, "toc.dat", strings.NewReader("toc")))
+	close(dir.release)
+	require.NoError(t, <-heartbeat)
+	assert.Equal(t, "toc", get(t, dump, "toc.dat"))
+}
+
+func TestNewDumpStorage_existing(t *testing.T) {
+	ctx := context.Background()
+	id := newKeyOf(t, "hybrid")
+	encRoot := writeEncrypted(t, id)
+	plainRoot := inmemory.New("")
+	put(t, raw(t, plainRoot, "100"), "metadata.json", `{"a":1}`)
+	heartbeatRoot := inmemory.New("")
+	put(t, raw(t, heartbeatRoot, "100"), "heartbeat", "in-progress")
+	subDirRoot := inmemory.New("")
+	sub, err := raw(t, subDirRoot, "100").SubStorage("blobs", true)
+	require.NoError(t, err)
+	put(t, sub, "blob_1.dat.gz", "x")
+
+	tests := []struct {
+		name string
+		root storages.Storager
+		key  *testKey
+	}{
+		{name: "plain dump, no key", root: plainRoot},
+		{name: "plain dump, key", root: plainRoot, key: id},
+		{name: "encrypted dump, no key", root: encRoot},
+		{name: "encrypted dump, its key", root: encRoot, key: id},
+		{name: "encrypted dump, another key", root: encRoot, key: newKeyOf(t, "x25519")},
+		{name: "heartbeat only", root: heartbeatRoot, key: id},
+		{name: "sub-directory only", root: subDirRoot, key: id},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st, err := NewStorage(tt.root, cfgFor(tt.key), "heartbeat")
+			require.NoError(t, err)
+			_, err = NewDumpStorage(ctx, st, "100")
+			require.ErrorIs(t, err, ErrDumpExists)
+
+			_, err = NewDumpStorage(ctx, st, "200")
+			require.NoError(t, err, "another id is free")
+		})
+	}
 }

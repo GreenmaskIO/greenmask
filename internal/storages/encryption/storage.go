@@ -38,13 +38,13 @@ func (s *rootStorage) SubStorage(subPath string, relative bool) (storages.Storag
 	if err != nil {
 		return nil, err
 	}
-	return newDumpStorage(sub, s.key, s.plain), nil
+	return wrapDump(sub, s.key, s.plain, modeUnknown), nil
 }
 
 func (s *rootStorage) ListDir(ctx context.Context) ([]string, []storages.Storager, error) {
 	files, dirs, err := s.Storager.ListDir(ctx)
 	for i, dir := range dirs {
-		dirs[i] = newDumpStorage(dir, s.key, s.plain)
+		dirs[i] = wrapDump(dir, s.key, s.plain, modeUnknown)
 	}
 	return files, dirs, err
 }
@@ -67,13 +67,15 @@ type mode int
 
 const (
 	modeUnknown mode = iota
+	// modeNew is a dump being created: encrypted, with its marker not written yet.
+	modeNew
 	modePlain
 	modeEncrypted
 	modeLocked
 )
 
 // dumpState is the encryption mode of one dump, shared by its directory and sub-directories.
-// It is read from the marker on the first object read or write.
+// A new dump starts as modeNew; an existing one reads its mode from the marker on first use.
 type dumpState struct {
 	root    storages.Storager
 	key     *encrypted.Key
@@ -109,31 +111,24 @@ func (d *dumpState) resolveLocked(ctx context.Context) (mode, error) {
 	return d.mode, d.lockErr
 }
 
-// resolveWrite returns the mode a write uses. A dump without a marker becomes encrypted when it
-// holds no plain object yet; the marker is written before the first encrypted object.
+// resolveWrite returns the mode a write uses. A new dump writes its marker before its first
+// encrypted object; an existing dump without a marker is plain and takes no encrypted object.
 func (d *dumpState) resolveWrite(ctx context.Context) (mode, error) {
 	d.mx.Lock()
 	defer d.mx.Unlock()
 	m, err := d.resolveLocked(ctx)
-	if err != nil || m != modePlain {
+	if err != nil {
 		return m, err
 	}
-	files, dirs, err := d.root.ListDir(ctx)
-	if err != nil {
-		return modeUnknown, err
-	}
-	for _, f := range files {
-		if !d.plain[f] {
-			return modeUnknown, ErrPlainDump
-		}
-	}
-	if len(dirs) > 0 {
+	switch m {
+	case modePlain:
 		return modeUnknown, ErrPlainDump
+	case modeNew:
+		if err = putMarker(ctx, d.root, Marker{Recipient: d.key.Recipient()}); err != nil {
+			return modeUnknown, err
+		}
+		d.mode = modeEncrypted
 	}
-	if err = putMarker(ctx, d.root, Marker{Recipient: d.key.Recipient()}); err != nil {
-		return modeUnknown, err
-	}
-	d.mode = modeEncrypted
 	return d.mode, nil
 }
 
@@ -149,13 +144,16 @@ type dumpStorage struct {
 	encErr  error
 }
 
-func newDumpStorage(dir storages.Storager, key *encrypted.Key, plain map[string]bool) *dumpStorage {
+// wrapDump wraps the dump in dir; initial is modeNew for a dump being created and
+// modeUnknown for an existing one.
+func wrapDump(dir storages.Storager, key *encrypted.Key, plain map[string]bool, initial mode) *dumpStorage {
 	return &dumpStorage{
 		Storager: dir,
 		state: &dumpState{
 			root:  dir,
 			key:   key,
 			plain: plain,
+			mode:  initial,
 		},
 	}
 }
@@ -181,7 +179,7 @@ func (s *dumpStorage) target(m mode, err error) (storages.Storager, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m == modeEncrypted {
+	if m == modeEncrypted || m == modeNew {
 		return s.encrypted()
 	}
 	return s.Storager, nil

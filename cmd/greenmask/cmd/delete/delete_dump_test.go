@@ -29,7 +29,7 @@ func wrap(t *testing.T, root storages.Storager, cfg domains.EncryptionConfig) st
 func putDump(t *testing.T, root storages.Storager, cfg domains.EncryptionConfig, dumpId, heartbeat string) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := wrap(t, root, cfg).SubStorage(dumpId, true)
+	st, err := encryption.NewDumpStorage(ctx, wrap(t, root, cfg), dumpId)
 	require.NoError(t, err)
 	md := `{"startedAt":"2026-11-22T10:00:00Z","completedAt":"2026-11-22T10:01:00Z","header":{"dbName":"db"}}`
 	require.NoError(t, st.PutObject(ctx, "metadata.json", strings.NewReader(md)))

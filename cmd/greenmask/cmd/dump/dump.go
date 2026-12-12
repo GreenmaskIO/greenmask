@@ -28,6 +28,7 @@ import (
 	cmdInternals "github.com/greenmaskio/greenmask/internal/db/postgres/cmd"
 	"github.com/greenmaskio/greenmask/internal/db/postgres/transformers/utils"
 	pgDomains "github.com/greenmaskio/greenmask/internal/domains"
+	"github.com/greenmaskio/greenmask/internal/storages/encryption"
 	"github.com/greenmaskio/greenmask/internal/utils/logger"
 )
 
@@ -48,7 +49,7 @@ var (
 					log.Warn().Err(err).Msg("error closing storage")
 				}
 			}()
-			dumpSt, err := st.SubStorage(strconv.FormatInt(time.Now().UnixMilli(), 10), true)
+			dumpSt, err := encryption.NewDumpStorage(ctx, st, strconv.FormatInt(time.Now().UnixMilli(), 10))
 			if err != nil {
 				log.Fatal().Err(err).Msg("cannot create dump directory")
 			}
