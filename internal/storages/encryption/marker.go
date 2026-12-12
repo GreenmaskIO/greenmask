@@ -67,3 +67,15 @@ func putMarker(ctx context.Context, st storages.Storager, marker Marker) error {
 	}
 	return nil
 }
+
+// x25519RecipientLen is the length of an X25519 recipient, age1 and 58 characters.
+const x25519RecipientLen = 62
+
+// shortRecipient shortens a recipient longer than an X25519 one, such as a hybrid age1pq1..., for
+// an error message.
+func shortRecipient(r string) string {
+	if len(r) <= x25519RecipientLen {
+		return r
+	}
+	return r[:16] + "..." + r[len(r)-8:]
+}

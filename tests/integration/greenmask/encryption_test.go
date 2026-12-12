@@ -63,7 +63,8 @@ func (s *EncryptionSuite) SetupSuite() {
 	s.storageDir = path.Join(s.tmpDir, "storage")
 	s.Require().NoError(os.Mkdir(s.storageDir, 0700))
 
-	id, err := age.GenerateX25519Identity()
+	// A hybrid key, as age-keygen makes by default; X25519 keys are covered in TestEncryption.
+	id, err := age.GenerateHybridIdentity()
 	s.Require().NoError(err)
 	s.key = id.String()
 	s.recipient = id.Recipient().String()
@@ -282,6 +283,21 @@ func (s *EncryptionSuite) TestEncryption() {
 		s.Error(err)
 		s.Contains(out, "another key")
 		s.NotContains(out, otherKey.String())
+		s.NotContains(out, s.recipient, "a hybrid recipient is shortened")
+	})
+
+	s.Run("dump and restore with an X25519 key", func() {
+		x25519DumpId := s.dump(withKey(otherKey.String()))
+		var marker struct {
+			Recipient string `json:"recipient"`
+		}
+		s.Require().NoError(json.Unmarshal(s.readFile(x25519DumpId, "encryption.json"), &marker))
+		s.Equal(otherKey.Recipient().String(), marker.Recipient)
+		s.restoreAndCheck(x25519DumpId, withKey(otherKey.String()))
+
+		out, err := s.run(s.newTargetDb(), withKey(s.key), "restore", x25519DumpId)
+		s.Error(err)
+		s.Contains(out, "another key: "+otherKey.Recipient().String())
 	})
 
 	s.Run("dump with an invalid key", func() {

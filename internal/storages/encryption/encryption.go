@@ -22,8 +22,8 @@ import (
 	"fmt"
 	"strings"
 
-	"filippo.io/age"
 	"github.com/greenmaskio/storages"
+	"github.com/greenmaskio/storages/encrypted"
 
 	"github.com/greenmaskio/greenmask/internal/domains"
 )
@@ -41,16 +41,15 @@ var (
 )
 
 // parse reads the config's key, nil without one; the key's text never reaches the error.
-func parse(cfg domains.EncryptionConfig) (*age.X25519Identity, error) {
-	key := strings.TrimSpace(cfg.Key)
-	if key == "" {
+func parse(cfg domains.EncryptionConfig) (*encrypted.Key, error) {
+	if strings.TrimSpace(cfg.Key) == "" {
 		return nil, nil
 	}
-	identity, err := age.ParseX25519Identity(key)
+	key, err := encrypted.ParseKey(cfg.Key)
 	if err != nil {
-		return nil, fmt.Errorf("%w: not an age X25519 identity", ErrInvalidKey)
+		return nil, fmt.Errorf("%w: need one age secret key", ErrInvalidKey)
 	}
-	return identity, nil
+	return &key, nil
 }
 
 // Validate reports an invalid key in the config.
@@ -64,18 +63,18 @@ func Validate(cfg domains.EncryptionConfig) error {
 func NewStorage(
 	root storages.Storager, cfg domains.EncryptionConfig, plainFiles ...string,
 ) (storages.Storager, error) {
-	identity, err := parse(cfg)
+	key, err := parse(cfg)
 	if err != nil {
 		return nil, err
 	}
-	if identity == nil {
+	if key == nil {
 		return root, nil
 	}
 	plain := map[string]bool{MarkerFileName: true}
 	for _, name := range plainFiles {
 		plain[name] = true
 	}
-	return &rootStorage{Storager: root, identity: identity, plain: plain}, nil
+	return &rootStorage{Storager: root, key: key, plain: plain}, nil
 }
 
 // Inspect reports whether the dump in dir is encrypted and whether its objects can be read: a

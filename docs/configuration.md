@@ -264,7 +264,7 @@ storage:
 
 ### Client-side encryption
 
-With `storage.encryption.key` set, `greenmask dump` encrypts the objects of the new dump on the host, before they are sent to the storage, with [age](https://age-encryption.org) and one X25519 key. It works with every storage `type` and is off by default.
+With `storage.encryption.key` set, `greenmask dump` encrypts the objects of the new dump on the host, before they are sent to the storage, with [age](https://age-encryption.org) and one age key. It works with every storage `type` and is off by default.
 
 What is encrypted and what is not:
 
@@ -273,7 +273,7 @@ What is encrypted and what is not:
 
 | Parameter | Description |
 |---|---|
-| `key` | The age identity, `AGE-SECRET-KEY-1...`. When it is set, new dumps are encrypted to it and encrypted dumps are read with it; without it, encryption is off. Prefer the `STORAGE_ENCRYPTION_KEY` environment variable to a key in the config file |
+| `key` | The age secret key: a post-quantum hybrid key, `AGE-SECRET-KEY-PQ-1...`, or an X25519 key, `AGE-SECRET-KEY-1...`. A whole key file as `age-keygen` writes it works too, its comment lines are skipped. When it is set, new dumps are encrypted to it and encrypted dumps are read with it; without it, encryption is off. Prefer the `STORAGE_ENCRYPTION_KEY` environment variable to a key in the config file |
 
 Generate a key with [`age-keygen`](https://github.com/FiloSottile/age) and keep a copy in a safe place:
 
@@ -281,6 +281,8 @@ Generate a key with [`age-keygen`](https://github.com/FiloSottile/age) and keep 
 age-keygen -o key.txt
 export STORAGE_ENCRYPTION_KEY="$(grep AGE-SECRET-KEY key.txt)"
 ```
+
+Since age 1.4, `age-keygen` makes a hybrid key by default. Greenmask accepts it since 0.3.2: Greenmask 0.3.0 and 0.3.1 accept only X25519 keys, made with `age-keygen -pq=false`, and cannot read a dump encrypted to a hybrid key. A hybrid key adds about 1.6 KiB to every object of the dump, and its public key in `encryption.json` is about 2 KiB long.
 
 ```yaml title="client-side encryption config example"
 storage:
@@ -305,11 +307,11 @@ How plain and encrypted dumps live together:
 
 When a dump cannot be read:
 
-* With a key that is not the one the dump was encrypted to, `restore`, `show-dump` and `validate --schema` fail with `dump is encrypted to another key: age1...`. The error names the public key from `encryption.json`.
+* With a key that is not the one the dump was encrypted to, `restore`, `show-dump` and `validate --schema` fail with `dump is encrypted to another key: age1...`. The error names the public key from `encryption.json`; a hybrid public key, `age1pq1...`, is shortened to its first and last characters.
 * With no key set, Greenmask reads the storage as it is and knows nothing about encryption, so the same commands fail on an encrypted dump with a metadata parsing error such as `cannot decode metadata`. `list-dumps` shows `true` in the `ENCRYPTED` column for such a dump: set the key to read it.
 * `list-dumps` does not fail: it shows the dump's status and `true` in the `ENCRYPTED` column, and leaves the date, database, sizes, duration and description empty.
 * `delete` needs no key. `--retain-recent`, `--retain-for`, `--before-date` and `--prune-failed` classify an encrypted dump by its `heartbeat`, like a plain dump, and without the key date it by its ID, the time the dump started. `delete <dumpId>` deletes it.
-* A key that is not an age X25519 identity fails with `invalid encryption key: not an age X25519 identity`, before the command touches the storage. The error does not contain the key.
+* A key that is not one age secret key, hybrid or X25519, fails with `invalid encryption key: need one age secret key`, before the command touches the storage. The error does not contain the key.
 
 Other things to know:
 

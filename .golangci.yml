@@ -26,7 +26,7 @@ linters:
       - path: ^tests/
         linters:
           - errcheck
-      # Encryption accepts only age X25519 keys, so the tests generate them.
+      # The tests generate X25519 keys, which encryption still accepts besides hybrid ones.
       - linters:
           - staticcheck
         text: "SA1019: filippo.io/age.GenerateX25519Identity is deprecated"
