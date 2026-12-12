@@ -36,6 +36,8 @@ var (
 
 	// ErrPlainDump is an encrypted write to a dump that already holds plain objects.
 	ErrPlainDump = errors.New("cannot encrypt into a plain dump")
+	// ErrDumpExists is a new dump whose id is already taken in the storage.
+	ErrDumpExists = errors.New("dump already exists")
 	// ErrRootObject is an object read or written at the storage root, outside any dump.
 	ErrRootObject = errors.New("objects at the storage root are not supported")
 )
@@ -75,6 +77,30 @@ func NewStorage(
 		plain[name] = true
 	}
 	return &rootStorage{Storager: root, key: key, plain: plain}, nil
+}
+
+// NewDumpStorage opens the new dump id in st, the storage NewStorage returned, and fails with
+// ErrDumpExists if it holds anything. With a key, the dump is encrypted from its first object.
+func NewDumpStorage(ctx context.Context, st storages.Storager, id string) (storages.Storager, error) {
+	root, encrypt := st.(*rootStorage)
+	if encrypt {
+		st = root.Storager
+	}
+	dir, err := st.SubStorage(id, true)
+	if err != nil {
+		return nil, err
+	}
+	files, dirs, err := dir.ListDir(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list dump directory: %w", err)
+	}
+	if len(files) > 0 || len(dirs) > 0 {
+		return nil, ErrDumpExists
+	}
+	if !encrypt {
+		return dir, nil
+	}
+	return wrapDump(dir, root.key, root.plain, modeNew), nil
 }
 
 // Inspect reports whether the dump in dir is encrypted and whether its objects can be read: a

@@ -64,7 +64,7 @@ func TestGetStatus_encryptedWithoutKey(t *testing.T) {
 	root := inmemory.New("")
 	writer, err := encryption.NewStorage(root, domains.EncryptionConfig{Key: key.String()}, cmd.HeartBeatFileName)
 	require.NoError(t, err)
-	st, err := writer.SubStorage("100", true)
+	st, err := encryption.NewDumpStorage(ctx, writer, "100")
 	require.NoError(t, err)
 	require.NoError(t, st.PutObject(ctx, "metadata.json", strings.NewReader(`{"description":"x"}`)))
 	require.NoError(t, st.PutObject(ctx, "heartbeat", strings.NewReader("done")))
