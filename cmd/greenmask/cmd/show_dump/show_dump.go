@@ -18,7 +18,6 @@ import (
 	"context"
 	"errors"
 	"path"
-	"slices"
 
 	"github.com/greenmaskio/storages"
 	"github.com/rs/zerolog/log"
@@ -61,29 +60,11 @@ var (
 			}()
 
 			if args[0] == latestDumpName {
-				var backupNames []string
-
-				_, dirs, err := st.ListDir(ctx)
+				var err error
+				dumpId, err = cmdutil.LatestDumpId(ctx, st)
 				if err != nil {
-					log.Fatal().Err(err).Msg("cannot walk through directory")
+					log.Fatal().Err(err).Msg("")
 				}
-				for _, dir := range dirs {
-					exists, err := dir.Exists(ctx, cmdInternals.MetadataJsonFileName)
-					if err != nil {
-						log.Fatal().Err(err).Msg("cannot check file existence")
-					}
-					if exists {
-						backupNames = append(backupNames, dir.Dirname())
-					}
-				}
-
-				slices.SortFunc(backupNames, func(a, b string) int {
-					if a > b {
-						return -1
-					}
-					return 1
-				})
-				dumpId = backupNames[0]
 			} else {
 				dumpId = args[0]
 				exists, err := st.Exists(ctx, path.Join(dumpId, cmdInternals.MetadataJsonFileName))
