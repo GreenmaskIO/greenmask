@@ -34,7 +34,7 @@ func OpenStorage(ctx context.Context, cfg *domains.Config) storages.Storager {
 	if err := encryption.Validate(cfg.Storage.Encryption); err != nil {
 		log.Ctx(ctx).
 			Info().
-			Msg("set storage.encryption.key (STORAGE_ENCRYPTION_KEY) to an age identity, AGE-SECRET-KEY-1...")
+			Msg("set storage.encryption.key (STORAGE_ENCRYPTION_KEY) to an age secret key, AGE-SECRET-KEY-PQ-1... or AGE-SECRET-KEY-1...")
 		log.Ctx(ctx).Fatal().Err(err).Msg("invalid encryption config")
 	}
 	root, err := builder.GetStorage(ctx, &cfg.Storage, &cfg.Log)
