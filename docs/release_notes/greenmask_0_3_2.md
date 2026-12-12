@@ -1,6 +1,6 @@
 # Greenmask 0.3.2
 
-Greenmask 0.3.2 was released on 2026-12-12. This is a bugfix release. It makes client-side encryption accept the keys that `age-keygen` now generates by default, fixes encrypted dumps that failed at random, and keeps the `subset_conds`, `query` and `when` of a table that inherits transformers from another table.
+Greenmask 0.3.2 was released on 2026-12-12. This is a bugfix release. It makes client-side encryption accept the keys that `age-keygen` now generates by default, fixes encrypted dumps that failed at random, keeps the `subset_conds`, `query` and `when` of a table that inherits transformers from another table, and stops `latest` from panicking when no dump is complete.
 
 ## Changes
 
@@ -8,6 +8,7 @@ Greenmask 0.3.2 was released on 2026-12-12. This is a bugfix release. It makes c
 * fix: a `dump` with an encryption key failed now and then with `cannot encrypt into a plain dump`, leaving a dump that held only its `heartbeat`. With the `directory` storage about 1 dump in 10 failed. The dump is now created as encrypted from its first object, without guessing its mode from the listing of the dump directory [#600](https://github.com/GreenmaskIO/greenmask/pull/600)
 * fix: `dump` checks that the dump ID is free before it writes anything, and fails with `dump already exists` if it is taken. Before, two dumps with the same ID overwrote each other silently [#600](https://github.com/GreenmaskIO/greenmask/pull/600)
 * fix: a table that gets transformers from another table through `apply_for_references` or `apply_for_inherited` could lose its own `subset_conds`, `query` and `when` without a warning, so the dump held every row of the table, including the data the filter was there to leave out. It happened when the table was created before the one it inherits from, which is common in a database restored with `pg_restore`. The table's own config is now always applied last, so its own transformers also run after the inherited ones, as the docs say [#598](https://github.com/GreenmaskIO/greenmask/pull/598). Closes [#597](https://github.com/GreenmaskIO/greenmask/issues/597)
+* fix: `restore latest` and `show-dump latest` no longer panic with `index out of range` when no dump in the storage has `metadata.json`, for example after a failed dump, and `show-dump latest` no longer panics on an empty storage. Both now fail with `no dumps available in storage` [#602](https://github.com/GreenmaskIO/greenmask/pull/602)
 * docs: [RandomEmail](https://www.greenmask.io/docs/greenmask/built_in_transformers/standard_transformers/random_email/) shows the right syntax for a column reference in a template, `{{ column_name }}` [#596](https://github.com/GreenmaskIO/greenmask/pull/596)
 * chore: [greenmaskio/storages](https://github.com/greenmaskio/storages) is updated to v0.6.0 [#599](https://github.com/GreenmaskIO/greenmask/pull/599)
 
