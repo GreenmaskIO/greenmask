@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 
 	"github.com/rs/zerolog"
@@ -29,7 +30,16 @@ import (
 )
 
 func Run(ctx context.Context, logger *zerolog.Logger, name string, args ...string) error {
+	return RunWithEnv(ctx, logger, name, nil, args...)
+}
+
+// RunWithEnv is Run with env added to the environment the command inherits. An entry in env
+// overrides an inherited variable with the same name.
+func RunWithEnv(ctx context.Context, logger *zerolog.Logger, name string, env []string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 
 	errReader, errWriter := io.Pipe()
 	defer func() {
