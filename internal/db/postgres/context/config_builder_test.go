@@ -253,6 +253,22 @@ CREATE TABLE public.visits
 
 ALTER TABLE public.visits
     ATTACH PARTITION public.visits_2023 FOR VALUES FROM ('2023-01-01') TO ('2024-01-01');
+
+-- a partition that gets transformers both from a referenced table and from its partitioned table
+
+CREATE TABLE public.guests
+(
+    id int4 PRIMARY KEY
+);
+
+CREATE TABLE public.stays
+(
+    guest_id  int4 NOT NULL REFERENCES public.guests (id),
+    stayed_at date NOT NULL,
+    active    bool
+) PARTITION BY RANGE (stayed_at);
+
+CREATE TABLE public.stays_2023 PARTITION OF public.stays FOR VALUES FROM ('2023-01-01') TO ('2024-01-01');
 `
 )
 
@@ -846,13 +862,15 @@ func Test_validateAndBuildEntriesConfig(t *testing.T) {
 
 	t.Run("Own table settings are kept when a table also inherits transformers", func(t *testing.T) {
 		tests := []struct {
-			name   string
-			table  string
-			parent *domains.Table
+			name            string
+			table           string
+			inheritedColumn string
+			parent          *domains.Table
 		}{
 			{
-				name:  "ApplyForReferences",
-				table: "addresses",
+				name:            "ApplyForReferences",
+				table:           "addresses",
+				inheritedColumn: "person_id",
 				parent: &domains.Table{
 					Schema: "public",
 					Name:   "persons",
@@ -869,8 +887,9 @@ func Test_validateAndBuildEntriesConfig(t *testing.T) {
 				},
 			},
 			{
-				name:  "ApplyForInherited",
-				table: "visits_2023",
+				name:            "ApplyForInherited",
+				table:           "visits_2023",
+				inheritedColumn: "visited_at",
 				parent: &domains.Table{
 					Schema:            "public",
 					Name:              "visits",
@@ -901,6 +920,12 @@ func Test_validateAndBuildEntriesConfig(t *testing.T) {
 					SubsetConds: []string{"active"},
 					Query:       "SELECT * FROM public." + tt.table + " WHERE active",
 					When:        "record.active == true",
+					Transformers: []*domains.TransformerConfig{
+						{
+							Name:   transformers.RandomBoolTransformerName,
+							Params: toolkit.StaticParameters{"column": toolkit.ParamsValue("active")},
+						},
+					},
 				}
 				cfg := &domains.Dump{Transformation: []*domains.Table{own, tt.parent}}
 				vw, err := validateAndBuildEntriesConfig(
@@ -915,12 +940,66 @@ func Test_validateAndBuildEntriesConfig(t *testing.T) {
 				})
 				require.NotEqual(t, -1, idx)
 				table := tables[idx]
-				assert.Len(t, table.TransformersContext, 1)
+				// The table's own transformers run after the inherited ones.
+				assert.Equal(t, []string{tt.inheritedColumn, "active"}, transformerColumns(t, table))
 				assert.Equal(t, []string{"( active )"}, table.SubsetConds)
 				assert.Equal(t, own.Query, table.Query)
 				assert.Equal(t, own.When, table.When.Condition())
 			})
 		}
+	})
+
+	t.Run("A partition without own config keeps the parent's settings when it also gets a reference", func(t *testing.T) {
+		tables, _, _, err := getDumpObjects(ctx, pgVer, tx, opt)
+		require.NoError(t, err)
+		graph, err := subset.NewGraph(ctx, tx, tables, nil)
+		require.NoError(t, err)
+
+		guests := &domains.Table{
+			Schema: "public",
+			Name:   "guests",
+			Transformers: []*domains.TransformerConfig{
+				{
+					ApplyForReferences: true,
+					Name:               transformers.RandomIntTransformerName,
+					Params: toolkit.StaticParameters{
+						"column": toolkit.ParamsValue("id"),
+						"engine": toolkit.ParamsValue("hash"),
+					},
+				},
+			},
+		}
+		stays := &domains.Table{
+			Schema:            "public",
+			Name:              "stays",
+			ApplyForInherited: true,
+			SubsetConds:       []string{"active"},
+			Query:             "SELECT * FROM public.stays_2023 WHERE active",
+			When:              "record.active == true",
+			Transformers: []*domains.TransformerConfig{
+				{
+					Name:   transformers.RandomBoolTransformerName,
+					Params: toolkit.StaticParameters{"column": toolkit.ParamsValue("active")},
+				},
+			},
+		}
+		cfg := &domains.Dump{Transformation: []*domains.Table{stays, guests}}
+		vw, err := validateAndBuildEntriesConfig(
+			ctx, tx, tables, typeMap, cfg,
+			utils.DefaultTransformerRegistry, pgVer, types, graph,
+		)
+		require.NoError(t, err)
+		require.False(t, vw.IsFatal())
+
+		idx := slices.IndexFunc(tables, func(table *entries.Table) bool {
+			return table.Name == "stays_2023"
+		})
+		require.NotEqual(t, -1, idx)
+		table := tables[idx]
+		assert.Equal(t, []string{"guest_id", "active"}, transformerColumns(t, table))
+		assert.Equal(t, []string{"( active )"}, table.SubsetConds)
+		assert.Equal(t, stays.Query, table.Query)
+		assert.Equal(t, stays.When, table.When.Condition())
 	})
 
 	t.Run("ApplyForReferences with when condition inheritance", func(t *testing.T) {
@@ -1233,4 +1312,15 @@ func initTables(ctx context.Context, con *pgx.Conn, migration string) error {
 
 	_, err := con.Exec(ctx, migration)
 	return err
+}
+
+func transformerColumns(t *testing.T, table *entries.Table) []string {
+	t.Helper()
+	var res []string
+	for _, tc := range table.TransformersContext {
+		column, err := tc.StaticParameters["column"].RawValue()
+		require.NoError(t, err)
+		res = append(res, string(column))
+	}
+	return res
 }
