@@ -269,3 +269,11 @@ func TestRestore_sortTocEntriesInTopoOrder_ACLs_WithoutTocObj(t *testing.T) {
 func strPtr(s string) *string {
 	return &s
 }
+
+func TestDependenciesToWait(t *testing.T) {
+	toRestore := map[int32]struct{}{10: {}, 12: {}, 13: {}}
+	// 11 is a partitioned table without a data entry: waiting for it would never end
+	assert.Equal(t, []int32{12, 13}, dependenciesToWait([]int32{11, 12, 13}, toRestore))
+	assert.Empty(t, dependenciesToWait([]int32{11}, toRestore))
+	assert.Empty(t, dependenciesToWait(nil, toRestore))
+}

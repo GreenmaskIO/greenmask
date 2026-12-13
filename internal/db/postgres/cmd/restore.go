@@ -827,6 +827,15 @@ func (r *Restore) sortTocEntriesInTopoOrder(entries []*toc.Entry) []*toc.Entry {
 	return sortedTablesEntries
 }
 
+// dependenciesToWait drops the dependencies that are never restored: a partitioned table, which has no data entry in
+// older dumps, or a table left out by --table or --schema.
+func dependenciesToWait(deps []int32, toRestore map[int32]struct{}) []int32 {
+	return slices.DeleteFunc(slices.Clone(deps), func(id int32) bool {
+		_, ok := toRestore[id]
+		return !ok
+	})
+}
+
 func (r *Restore) waitDependenciesAreRestore(ctx context.Context, deps []int32) error {
 	for {
 		select {
@@ -848,6 +857,12 @@ func (r *Restore) taskPusher(ctx context.Context, tasks chan restorationTask) fu
 		if r.restoreOpt.RestoreInOrder {
 			tocEntries = r.sortTocEntriesInTopoOrder(tocEntries)
 		}
+		toRestore := make(map[int32]struct{}, len(tocEntries))
+		for _, entry := range tocEntries {
+			if r.isNeedRestore(entry) {
+				toRestore[entry.DumpId] = struct{}{}
+			}
+		}
 		for _, entry := range tocEntries {
 			select {
 			case <-ctx.Done():
@@ -860,7 +875,7 @@ func (r *Restore) taskPusher(ctx context.Context, tasks chan restorationTask) fu
 			}
 
 			if r.restoreOpt.RestoreInOrder && r.restoreOpt.Jobs > 1 {
-				deps := r.metadata.DependenciesGraph[entry.DumpId]
+				deps := dependenciesToWait(r.metadata.DependenciesGraph[entry.DumpId], toRestore)
 				if err := r.waitDependenciesAreRestore(ctx, deps); err != nil {
 					return fmt.Errorf("cannot wait for dependencies are restored: %w", err)
 				}

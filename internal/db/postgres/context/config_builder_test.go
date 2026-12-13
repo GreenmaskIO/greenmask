@@ -1122,6 +1122,55 @@ func Test_validateAndBuildEntriesConfig(t *testing.T) {
 			return w.Msg == "cannot inherit condition: column non_existent_column not found in table public.posts"
 		}))
 	})
+
+	t.Run("ApplyForReferences on a partition", func(t *testing.T) {
+		const msg = "apply_for_references is not supported on a partition: set it on the partitioned table with apply_for_inherited"
+		for _, tt := range []struct {
+			name      string
+			inherited bool
+			partition bool
+		}{
+			{name: "sales_2022_jan", partition: true},
+			{name: "sales_2022", inherited: true, partition: true},
+			{name: "sales", inherited: true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				tables, _, _, err := getDumpObjects(ctx, pgVer, tx, opt)
+				require.NoError(t, err)
+				graph, err := subset.NewGraph(ctx, tx, tables, nil)
+				require.NoError(t, err)
+
+				cfg := &domains.Dump{
+					Transformation: []*domains.Table{
+						{
+							Schema:            "public",
+							Name:              tt.name,
+							ApplyForInherited: tt.inherited,
+							Transformers: []*domains.TransformerConfig{
+								{
+									ApplyForReferences: true,
+									Name:               transformers.RandomIntTransformerName,
+									Params: toolkit.StaticParameters{
+										"column": toolkit.ParamsValue("sale_id"),
+										"engine": toolkit.ParamsValue("hash"),
+									},
+								},
+							},
+						},
+					},
+				}
+				vw, err := validateAndBuildEntriesConfig(
+					ctx, tx, tables, typeMap, cfg,
+					utils.DefaultTransformerRegistry, pgVer, types, graph,
+				)
+				require.NoError(t, err)
+				require.Equal(t, tt.partition, vw.IsFatal())
+				require.Equal(t, tt.partition, slices.ContainsFunc(vw, func(w *toolkit.ValidationWarning) bool {
+					return w.Msg == msg
+				}))
+			})
+		}
+	})
 }
 
 func Test_validateDoesInheritedConditionHaveAllColumns(t *testing.T) {
