@@ -1,5 +1,6 @@
 > [!TIP]
-> **New:** Meet [arcave](https://github.com/GreenmaskIO/arcave) — ephemeral environments and branching on your infrastructure. [Read the announcement →][meet-arcave]
+> **New:** Meet [arcave](https://github.com/GreenmaskIO/arcave) — ephemeral environments and branching on your infrastructure.\
+> [Read the announcement][meet-arcave]
 
 [meet-arcave]: https://www.greenmask.io/blog/meet-arcave?utm_source=github&utm_medium=repo&utm_campaign=oss
 
