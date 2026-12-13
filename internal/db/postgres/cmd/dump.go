@@ -397,6 +397,10 @@ func buildDumpDependencies(
 ) (map[int32][]int32, []int32) {
 	deps := make(map[int32][]int32)
 	var order []int32
+	byOid := make(map[toolkit.Oid]*entries.Table, len(tables))
+	for _, t := range tables {
+		byOid[t.Oid] = t
+	}
 	inOrder := make(map[int32]struct{})
 	addToOrder := func(ids ...int32) {
 		for _, id := range ids {
@@ -407,8 +411,8 @@ func buildDumpDependencies(
 		}
 	}
 	for _, oid := range sortedOids {
-		t := findTableByOid(tables, oid)
-		if t == nil {
+		t, ok := byOid[oid]
+		if !ok {
 			panic(fmt.Sprintf("table not found: oid=%d", oid))
 		}
 		tableDeps := []int32{}
@@ -417,8 +421,8 @@ func buildDumpDependencies(
 			if !slices.Contains(sortedOids, depOid) {
 				continue
 			}
-			depTable := findTableByOid(tables, depOid)
-			if depTable == nil {
+			depTable, ok := byOid[depOid]
+			if !ok {
 				panic("table not found")
 			}
 			tableDeps = append(tableDeps, dataDumpIds(depTable, tables, schema)...)
@@ -428,17 +432,6 @@ func buildDumpDependencies(
 		addToOrder(t.DumpId)
 	}
 	return deps, order
-}
-
-func findTableByOid(tables []*entries.Table, oid toolkit.Oid) *entries.Table {
-	idx := slices.IndexFunc(tables, func(t *entries.Table) bool { return t.Oid == oid })
-	if idx == -1 {
-		idx = slices.IndexFunc(tables, func(t *entries.Table) bool { return t.RootPtOid == oid })
-	}
-	if idx == -1 {
-		return nil
-	}
-	return tables[idx]
 }
 
 // dataDumpIds returns the dump ids that hold the table's data: its own, or those of its leaf partitions.
