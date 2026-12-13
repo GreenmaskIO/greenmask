@@ -450,6 +450,11 @@
       "items": [
         {
           "type": "doc",
+          "id": "release_notes/greenmask_0_3_2",
+          "label": "Greenmask 0.3.2"
+        },
+        {
+          "type": "doc",
           "id": "release_notes/greenmask_0_3_1",
           "label": "Greenmask 0.3.1"
         },
