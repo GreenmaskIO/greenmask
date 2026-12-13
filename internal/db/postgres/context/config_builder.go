@@ -210,6 +210,21 @@ func setConfigToEntries(
 	var warnings toolkit.ValidationWarnings
 	for _, tcm := range findTablesWithTransformers(cfg, tables) {
 		if tcm.hasTransformerWithApplyForReferences() {
+			// Foreign keys reference the partitioned table, not its partitions, so a partition can't apply its transformer to them
+			var isPartition bool
+			if err := tx.QueryRow(ctx, "SELECT relispartition FROM pg_class WHERE oid = $1", tcm.entry.Oid).
+				Scan(&isPartition); err != nil {
+				return nil, nil, fmt.Errorf("check partition: %w", err)
+			}
+			if isPartition {
+				warnings = append(warnings, toolkit.NewValidationWarning().
+					SetMsg("apply_for_references is not supported on a partition: set it on the partitioned table with apply_for_inherited").
+					AddMeta("SchemaName", tcm.entry.Schema).
+					AddMeta("TableName", tcm.entry.Name).
+					SetSeverity(toolkit.ErrorValidationSeverity),
+				)
+				continue
+			}
 			// If table has transformer with apply_for_references, then we need to find all reference tables
 			// and add them to the list
 			ok, checkWarns := checkApplyForReferenceMetRequirements(tcm, r)
