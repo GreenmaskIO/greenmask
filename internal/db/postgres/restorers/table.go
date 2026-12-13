@@ -112,14 +112,23 @@ func (td *TableRestorer) restoreCopy(ctx context.Context, f *pgproto3.Frontend, 
 		return fmt.Errorf("error initializing pgcopy: %w", err)
 	}
 
+	var err error
 	if td.opt.BatchSize > 0 {
-		if err := td.streamCopyDataByBatch(ctx, f, r); err != nil {
-			return fmt.Errorf("error streaming pgcopy data: %w", err)
-		}
+		err = td.streamCopyDataByBatch(ctx, f, r)
 	} else {
-		if err := td.streamCopyData(ctx, f, r); err != nil {
-			return fmt.Errorf("error streaming pgcopy data: %w", err)
+		err = td.streamCopyData(ctx, f, r)
+	}
+	if err != nil {
+		err = fmt.Errorf("error streaming pgcopy data: %w", err)
+		var readErr *dumpReadError
+		if errors.As(err, &readErr) {
+			// The server is still in COPY IN mode. End the COPY so that the
+			// connection can be used for the rollback and the next table.
+			if abortErr := td.abortCopy(ctx, f, readErr); abortErr != nil {
+				return errors.Join(err, fmt.Errorf("error aborting pgcopy: %w", abortErr))
+			}
 		}
+		return err
 	}
 
 	if err := td.postStreamingHandle(ctx, f); err != nil {
@@ -170,7 +179,7 @@ func (td *TableRestorer) streamCopyDataByBatch(ctx context.Context, f *pgproto3.
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			return fmt.Errorf("error readimg from table dump: %w", err)
+			return &dumpReadError{Err: err}
 		}
 		if isTerminationSeq(buf) {
 			break
@@ -211,7 +220,7 @@ func (td *TableRestorer) streamCopyData(ctx context.Context, f *pgproto3.Fronten
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			return fmt.Errorf("error readimg from table dump: %w", err)
+			return &dumpReadError{Err: err}
 		}
 
 		err = sendMessage(f, &pgproto3.CopyData{Data: buf[:n]})
@@ -265,6 +274,30 @@ func (td *TableRestorer) postStreamingHandle(ctx context.Context, f *pgproto3.Fr
 		default:
 			return fmt.Errorf("unknown message %+v", v)
 		}
+	}
+}
+
+// abortCopy ends the COPY in progress with a CopyFail message and reads the
+// server's response up to ReadyForQuery, so the connection stays usable.
+func (td *TableRestorer) abortCopy(ctx context.Context, f *pgproto3.Frontend, reason error) error {
+	err := sendMessage(f, &pgproto3.CopyFail{Message: reason.Error()})
+	if err != nil {
+		return fmt.Errorf("error sending CopyFail message: %w", err)
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		msg, err := f.Receive()
+		if err != nil {
+			return fmt.Errorf("unable to receive response to CopyFail: %w", err)
+		}
+		if _, ok := msg.(*pgproto3.ReadyForQuery); ok {
+			return nil
+		}
+		// The ErrorResponse that reports the failed COPY is expected here.
 	}
 }
 
