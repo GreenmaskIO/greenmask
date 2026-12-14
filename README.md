@@ -15,7 +15,7 @@
 [![Docker pulls](https://img.shields.io/docker/pulls/greenmask/greenmask)](https://hub.docker.com/r/greenmask/greenmask)
 
 > [!TIP]
-> **New from the Greenmask team:** [arcave](https://github.com/GreenmaskIO/arcave) — ephemeral environments and branching on your infrastructure.
+> **New from the Greenmask team:** [arcave](https://github.com/GreenmaskIO/arcave) — savepoints and rollback for a whole Docker Compose project.
 >
 > [Read the announcement][meet-arcave]
 
