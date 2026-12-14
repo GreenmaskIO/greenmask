@@ -43,8 +43,9 @@ func NewPgRestore(binPath string) *PgRestore {
 }
 
 func (pr *PgRestore) Run(ctx context.Context, options *Options) error {
-	log.Debug().Msgf("pg_restore: %s %s\n", path.Join(pr.BinPath, pgRestoreExecutable), strings.Join(utils.RedactConnStringInArgs(options.GetParams()), " "))
-	return cmd_runner.Run(ctx, &log.Logger, path.Join(pr.BinPath, pgRestoreExecutable), options.GetParams()...)
+	args, env := utils.MovePasswordToEnv(options.GetParams())
+	log.Debug().Msgf("pg_restore: %s %s\n", path.Join(pr.BinPath, pgRestoreExecutable), strings.Join(utils.RedactConnStringInArgs(args), " "))
+	return cmd_runner.RunWithEnv(ctx, &log.Logger, path.Join(pr.BinPath, pgRestoreExecutable), env, args...)
 }
 
 // DataSectionSettings - settings for data section that changes behavior of dumpers
