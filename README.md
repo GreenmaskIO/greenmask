@@ -14,6 +14,13 @@
 [![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/greenmaskio/greenmask/total)](https://somsubhra.github.io/github-release-stats/?username=greenmaskio&repository=greenmask&page=1&per_page=5)
 [![Docker pulls](https://img.shields.io/docker/pulls/greenmask/greenmask)](https://hub.docker.com/r/greenmask/greenmask)
 
+> [!TIP]
+> **New from the Greenmask team:** [arcave](https://github.com/GreenmaskIO/arcave) — ephemeral environments and branching on your infrastructure.
+>
+> [Read the announcement][meet-arcave]
+
+[meet-arcave]: https://www.greenmask.io/blog/meet-arcave?utm_source=github&utm_medium=repo&utm_campaign=oss
+
 ![Demo](docs/assets/tapes/playground.gif)
 
 ## Supported Databases
