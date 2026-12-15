@@ -43,16 +43,18 @@ type TableRestorerInsertFormat struct {
 	query            string
 	globalExclusions *domains.GlobalDataRestorationErrorExclusions
 	tableExclusion   *domains.TablesDataRestorationErrorExclusions
+	updateConstraint *domains.TablesDataRestorationConflictDoUpdateConstraint
 }
 
 func NewTableRestorerInsertFormat(
 	entry *toc.Entry, t *toolkit.Table, st storages.Storager, opt *pgrestore.DataSectionSettings,
-	exclusions *domains.DataRestorationErrorExclusions,
+	exclusions *domains.DataRestorationErrorExclusions, updateConstraints []*domains.TablesDataRestorationConflictDoUpdateConstraint,
 ) *TableRestorerInsertFormat {
 
 	var (
-		tableExclusion  *domains.TablesDataRestorationErrorExclusions
-		globalExclusion *domains.GlobalDataRestorationErrorExclusions
+		tableExclusion   *domains.TablesDataRestorationErrorExclusions
+		globalExclusion  *domains.GlobalDataRestorationErrorExclusions
+		updateConstraint *domains.TablesDataRestorationConflictDoUpdateConstraint
 	)
 
 	if exclusions != nil {
@@ -72,12 +74,29 @@ func NewTableRestorerInsertFormat(
 			tableExclusion = exclusions.Tables[idx]
 		}
 	}
+	if updateConstraints != nil {
+		idx := slices.IndexFunc(updateConstraints, func(t *domains.TablesDataRestorationConflictDoUpdateConstraint) bool {
+			schema := fmt.Sprintf(`"%s"`, t.Schema)
+			if len(t.Schema) > 0 && t.Schema[0] != '"' {
+				schema = fmt.Sprintf(`"%s"`, t.Schema)
+			}
+			table := fmt.Sprintf(`"%s"`, t.Name)
+			if len(t.Name) > 0 && t.Name[0] != '"' {
+				table = fmt.Sprintf(`"%s"`, t.Name)
+			}
+			return (schema == *entry.Namespace) && table == *entry.Tag
+		})
+		if idx != -1 {
+			updateConstraint = updateConstraints[idx]
+		}
+	}
 
 	return &TableRestorerInsertFormat{
 		restoreBase:      newRestoreBase(entry, st, opt),
 		Table:            t,
 		globalExclusions: globalExclusion,
 		tableExclusion:   tableExclusion,
+		updateConstraint: updateConstraint,
 	}
 }
 
@@ -147,7 +166,7 @@ func (td *TableRestorerInsertFormat) streamInsertData(ctx context.Context, conn 
 	return nil
 }
 
-func (td *TableRestorerInsertFormat) generateInsertStmt(onConflictDoNothing bool) string {
+func (td *TableRestorerInsertFormat) generateInsertStmt(onConflictDoNothing bool, onConflictDoUpdate bool) string {
 	var placeholders []string
 	var columnNames []string
 	columns := getRealColumns(td.Table.Columns)
@@ -159,6 +178,22 @@ func (td *TableRestorerInsertFormat) generateInsertStmt(onConflictDoNothing bool
 	var onConflict string
 	if onConflictDoNothing {
 		onConflict = " ON CONFLICT DO NOTHING"
+	} else if onConflictDoUpdate {
+		if td.updateConstraint != nil {
+			var assignments []string
+			for i := 0; i < len(columns); i++ {
+				column := fmt.Sprintf(`"%s" = excluded."%s"`, columns[i].Name, columns[i].Name)
+				assignments = append(assignments, column)
+			}
+			onConflict = fmt.Sprintf(
+				" ON CONFLICT ON CONSTRAINT %s DO UPDATE SET %s",
+				td.updateConstraint.Constraint,
+				strings.Join(assignments, ", "))
+
+			log.Debug().Msgf("    %s", onConflict)
+
+			// onConflict = ""
+		}
 	}
 
 	overridingSystemValue := ""
@@ -190,7 +225,7 @@ func (td *TableRestorerInsertFormat) insertData(
 	ctx context.Context, conn *pgx.Conn, row *pgcopy.Row,
 ) error {
 	if td.query == "" {
-		td.query = td.generateInsertStmt(td.opt.OnConflictDoNothing)
+		td.query = td.generateInsertStmt(td.opt.OnConflictDoNothing, td.opt.OnConflictDoUpdate)
 	}
 	tx, err := conn.Begin(ctx)
 	if err != nil {
@@ -283,4 +318,32 @@ func getRealColumns(columns []*toolkit.Column) []*toolkit.Column {
 		res = append(res, col)
 	}
 	return res
+}
+
+func getUniqueConstraint(constraints []toolkit.Constraint, columns []*toolkit.Column) []string {
+	log.Debug().Msgf("Looking for unique constraints: %d constraints total", len(constraints))
+	for _, c := range constraints {
+		log.Debug().Msgf("    This constraint is a %s", c.Type())
+		if c.Type() == toolkit.UniqueConstraintType {
+			uniq, ok := c.(*toolkit.Unique)
+			if ok {
+				colIds := uniq.Columns
+				res := make([]string, len(colIds))
+				for _, attNum := range uniq.Columns {
+					log.Debug().Msgf("        looking for attNum %d", attNum)
+					columnIdx := slices.IndexFunc(columns, func(column *toolkit.Column) bool {
+						return column.Num == attNum
+					})
+					if columnIdx == -1 {
+						panic("unable to find column by attnum")
+					}
+					res[columnIdx] = columns[columnIdx].Name
+				}
+				return res
+			} else {
+				log.Debug().Msgf("    but could not cast it ?!?")
+			}
+		}
+	}
+	return nil
 }

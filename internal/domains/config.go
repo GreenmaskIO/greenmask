@@ -107,9 +107,16 @@ type Dump struct {
 }
 
 type Restore struct {
-	PgRestoreOptions pgrestore.Options               `mapstructure:"pg_restore_options" yaml:"pg_restore_options" json:"pg_restore_options"`
-	Scripts          map[string][]pgrestore.Script   `mapstructure:"scripts" yaml:"scripts" json:"scripts,omitempty"`
-	ErrorExclusions  *DataRestorationErrorExclusions `mapstructure:"insert_error_exclusions" yaml:"insert_error_exclusions" json:"insert_error_exclusions,omitempty"`
+	PgRestoreOptions    pgrestore.Options                                  `mapstructure:"pg_restore_options" yaml:"pg_restore_options" json:"pg_restore_options"`
+	Scripts             map[string][]pgrestore.Script                      `mapstructure:"scripts" yaml:"scripts" json:"scripts,omitempty"`
+	ErrorExclusions     *DataRestorationErrorExclusions                    `mapstructure:"insert_error_exclusions" yaml:"insert_error_exclusions" json:"insert_error_exclusions,omitempty"`
+	DoUpdateConstraints []*TablesDataRestorationConflictDoUpdateConstraint `mapstructure:"insert_do_update_constraints" yaml:"insert_do_update_constraints" json:"insert_do_update_constraints,omitempty"`
+}
+
+type TablesDataRestorationConflictDoUpdateConstraint struct {
+	Name       string `mapstructure:"name" yaml:"name" json:"name,omitempty"`
+	Schema     string `mapstructure:"schema" yaml:"schema" json:"schema,omitempty"`
+	Constraint string `mapstructure:"constraint" yaml:"constraint" json:"constraint,omitempty"`
 }
 
 type TablesDataRestorationErrorExclusions struct {

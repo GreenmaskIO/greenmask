@@ -149,6 +149,7 @@ func init() {
 	Cmd.Flags().BoolP("strict-names", "", false, "restore named section (pre-data, data, or post-data) match at least one entity each")
 	Cmd.Flags().BoolP("use-set-session-authorization", "", false, "use SET SESSION AUTHORIZATION commands instead of ALTER OWNER commands to set ownership")
 	Cmd.Flags().BoolP("on-conflict-do-nothing", "", false, "add ON CONFLICT DO NOTHING to INSERT commands")
+	Cmd.Flags().BoolP("on-conflict-do-update", "", false, "generate an ON CONFLICT DO UPDATE clause in INSERT commands")
 	Cmd.Flags().StringP("superuser", "S", "", "superuser user name to use for disabling triggers")
 	Cmd.Flags().BoolP(
 		"use-session-replication-role-replica", "", false,
@@ -183,7 +184,7 @@ func init() {
 		"no-owner", "function", "schema-only", "table", "trigger", "no-privileges", "single-transaction",
 		"disable-triggers", "enable-row-security", "if-exists", "no-comments", "no-data-for-failed-tables",
 		"no-security-labels", "no-subscriptions", "no-table-access-method", "no-tablespaces", "section",
-		"strict-names", "use-set-session-authorization", "inserts", "on-conflict-do-nothing", "restore-in-order",
+		"strict-names", "use-set-session-authorization", "inserts", "on-conflict-do-nothing", "on-conflict-do-update", "restore-in-order",
 		"pgzip", "batch-size", "overriding-system-value", "superuser", "use-session-replication-role-replica",
 
 		"host", "port", "username", "no-blobs",

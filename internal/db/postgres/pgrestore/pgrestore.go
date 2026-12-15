@@ -53,6 +53,7 @@ type DataSectionSettings struct {
 	UsePgzip                         bool
 	BatchSize                        int64
 	OnConflictDoNothing              bool
+	OnConflictDoUpdate               bool
 	OverridingSystemValue            bool
 	DisableTriggers                  bool
 	SuperUser                        string
@@ -110,6 +111,7 @@ type Options struct {
 	// OnConflictDoNothing and Inserts were moved from pg_dump because we can generate insert
 	// statements on fly if needed
 	OnConflictDoNothing bool `mapstructure:"on-conflict-do-nothing"`
+	OnConflictDoUpdate  bool `mapstructure:"on-conflict-do-update"`
 	Inserts             bool `mapstructure:"inserts"`
 	RestoreInOrder      bool `mapstructure:"restore-in-order"`
 	// OverridingSystemValue is a custom option that allows to use OVERRIDING SYSTEM VALUE for INSERTs
@@ -134,6 +136,7 @@ func (o *Options) ToDataSectionSettings() *DataSectionSettings {
 		UsePgzip:                         o.Pgzip,
 		BatchSize:                        o.BatchSize,
 		OnConflictDoNothing:              o.OnConflictDoNothing,
+		OnConflictDoUpdate:               o.OnConflictDoUpdate,
 		OverridingSystemValue:            o.OverridingSystemValue,
 		DisableTriggers:                  o.DisableTriggers,
 		SuperUser:                        o.SuperUser,
