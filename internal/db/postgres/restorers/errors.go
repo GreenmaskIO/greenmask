@@ -28,3 +28,17 @@ func (e *IgnoredError) Error() string {
 func (e *IgnoredError) Unwrap() error {
 	return e.Err
 }
+
+// dumpReadError is a failure to read a table's dump from the storage while its
+// data is being streamed with COPY.
+type dumpReadError struct {
+	Err error
+}
+
+func (e *dumpReadError) Error() string {
+	return "error reading from table dump: " + e.Err.Error()
+}
+
+func (e *dumpReadError) Unwrap() error {
+	return e.Err
+}
