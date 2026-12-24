@@ -1116,3 +1116,98 @@ func TestFuncMap_tsModify(t *testing.T) {
 		})
 	}
 }
+
+func TestFuncMap_trunc(t *testing.T) {
+	buf := bytes.NewBuffer(nil)
+	tmpl, err := template.New("test").Funcs(FuncMap()).Parse(`{{- .Value | trunc .Count -}}`)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name     string
+		count    int
+		value    string
+		expected string
+	}{
+		{
+			name:     "ascii positive",
+			count:    3,
+			value:    "abcdef",
+			expected: "abc",
+		},
+		{
+			name:     "ascii negative",
+			count:    -3,
+			value:    "abcdef",
+			expected: "def",
+		},
+		{
+			name:     "ascii zero",
+			count:    0,
+			value:    "abcdef",
+			expected: "",
+		},
+		{
+			name:     "ascii count exceeds length",
+			count:    10,
+			value:    "abc",
+			expected: "abc",
+		},
+		{
+			name:     "ascii negative exceeds length",
+			count:    -10,
+			value:    "abc",
+			expected: "abc",
+		},
+		{
+			name:     "empty string",
+			count:    2,
+			value:    "",
+			expected: "",
+		},
+		{
+			name:     "utf8 multibyte prefix",
+			count:    1,
+			value:    "Älbert",
+			expected: "Ä",
+		},
+		{
+			name:     "utf8 multibyte prefix multiple runes",
+			count:    3,
+			value:    "Älbert",
+			expected: "Älb",
+		},
+		{
+			name:     "utf8 multibyte suffix",
+			count:    -2,
+			value:    "café",
+			expected: "fé",
+		},
+		{
+			name:     "utf8 emoji prefix",
+			count:    2,
+			value:    "🚀🔥✨",
+			expected: "🚀🔥",
+		},
+		{
+			name:     "utf8 cjk count within rune length",
+			count:    2,
+			value:    "日本語テスト",
+			expected: "日本",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err = tmpl.Execute(buf, struct {
+				Count int
+				Value string
+			}{
+				Count: tt.count,
+				Value: tt.value,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, buf.String())
+			buf.Reset()
+		})
+	}
+}

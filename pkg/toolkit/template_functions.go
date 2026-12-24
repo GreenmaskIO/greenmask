@@ -104,6 +104,7 @@ func FuncMap() template.FuncMap {
 		"isBool":   isBool,
 
 		"masking":      func(dataType string, v string) (string, error) { return masking(m, dataType, v) },
+		"trunc":        trunc,
 		"truncateDate": truncateDate,
 		"tsModify": func(interval string, val time.Time) (time.Time, error) {
 			return tsModify(typeMap, interval, val)
@@ -368,6 +369,19 @@ func masking(m *masker.Masker, dataType string, v string) (string, error) {
 	default:
 		return "", fmt.Errorf("wrong type masking \"%s\"", dataType)
 	}
+}
+
+// trunc overrides sprig's byte-based trunc to slice by Unicode runes
+// so multi-byte UTF-8 sequences are not split mid-character.
+func trunc(c int, s string) string {
+	runes := []rune(s)
+	if c < 0 && len(runes)+c > 0 {
+		return string(runes[len(runes)+c:])
+	}
+	if c >= 0 && len(runes) > c {
+		return string(runes[:c])
+	}
+	return s
 }
 
 // TruncateDate - truncate date till the provided part of date
