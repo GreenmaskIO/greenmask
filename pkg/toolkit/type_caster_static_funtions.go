@@ -149,7 +149,7 @@ var CastFunctionsMap = map[string]*TypeCastDefinition{
 	},
 	"TimestampTzToUnixNano": {
 		Cast:        TimestampTzToUnixNano,
-		InputTypes:  []string{"date"},
+		InputTypes:  []string{"timestamptz"},
 		OutputTypes: []string{"int2", "int4", "int8", "numeric", "float4", "float8"},
 	},
 	"TimestampTzToUnixMicro": {
@@ -264,9 +264,7 @@ func unixToTime(unit string, value any) (time.Time, error) {
 	case MicroUnixUnixName:
 		return time.UnixMicro(unixTime), nil
 	case NanoUnixUnixName:
-		seconds := unixTime / int64(time.Second)
-		nano := unixTime - seconds
-		return time.Unix(seconds, nano), nil
+		return time.Unix(0, unixTime), nil
 	}
 	return time.Time{}, nil
 }
@@ -300,9 +298,7 @@ func unixLikeToTimeLikeFuncMaker(inputType, unixTimeUnit string) TypeCastFunc {
 		}
 	case NanoUnixUnixName:
 		generate = func(v int64) time.Time {
-			seconds := v / int64(time.Second)
-			nano := v - seconds
-			return time.Unix(seconds, nano)
+			return time.Unix(0, v)
 		}
 	}
 
